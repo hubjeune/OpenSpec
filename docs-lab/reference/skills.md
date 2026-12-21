@@ -63,6 +63,7 @@ Invoking a skill by name is always the second case. A project whose `openspec/co
 | [openspec-continue-change](#openspec-continue-change) | Create the next planning artifact, one at a time | Optional |
 | [openspec-ff-change](#openspec-ff-change) | Create a change proposal with every artifact implementation needs, in one pass | Optional |
 | [openspec-verify-change](#openspec-verify-change) | Check the implementation matches the plan | Optional |
+| [openspec-verify-scope](#openspec-verify-scope) | Check git diff changes stay within the change proposal's scope | Optional |
 | [openspec-bulk-archive-change](#openspec-bulk-archive-change) | Archive several change proposals at once | Optional |
 | [openspec-onboard](#openspec-onboard) | Learn the workflow by doing one real change proposal end to end | Optional |
 
@@ -178,6 +179,16 @@ Check that the implementation matches the change proposal's artifacts.
 | **Arguments** | A change proposal name, optional. When ambiguous it asks, listing change proposals that have a tasks artifact. |
 | **Creates** | Nothing. It reads the change proposal's artifacts and the codebase. Verification is report-only. |
 | **Response** | A report: a scorecard for Completeness, Correctness, and Coherence, then CRITICAL, WARNING, and SUGGESTION issues with recommendations, and a final archive-readiness assessment. It changes nothing and does not archive. |
+
+## openspec-verify-scope
+
+Check that git diff changes stay within the scope of a change proposal's artifacts.
+
+| Contract | Description |
+|---|---|
+| **Arguments** | A change proposal name and an optional base branch or ref, both optional. When the change proposal name is ambiguous it lists all active change proposals and asks you to pick. |
+| **Creates** | Nothing. Strictly read-only: it reads the change proposal's artifacts and runs read-only git commands covering working-tree changes and the branch diff against the base ref. |
+| **Response** | A report: summary counts, a file classification table (In scope, Adjacent / supporting, Out of scope, Out of scope (mixed hunks), or Not verified), out-of-scope item details with hunk summaries and recommendations (revert, split into a separate change, or update the proposal), and a final assessment. It edits nothing and does not archive. |
 
 ## openspec-bulk-archive-change
 

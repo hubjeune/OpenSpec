@@ -74,19 +74,24 @@ In both branches, never create the root as a side effect: do not run `openspec i
      ```bash
      git rev-parse --is-inside-work-tree
      ```
-     If this fails, mark the scope check as **Not verified (not a git repository)** and stop without claiming a clean diff.
+     Require exit code 0 **and** exact output `true` (a bare repository exits 0 while printing `false`). Otherwise, mark the scope check as **Not verified (not a git work tree)** and stop without claiming a clean diff.
 
    - Resolve the base branch for the committed branch diff:
      - If the user named a base branch or ref, use it.
-     - Otherwise try the remote default branch, then fall back to `main` (and `master` only if `main` does not exist):
+     - Otherwise try the remote default branch tracking ref, falling back to local `main` (and `master` only if `main` does not exist) only when no remote default resolves:
        ```bash
        git symbolic-ref --quiet --short refs/remotes/origin/HEAD
        ```
-       If that outputs `origin/<branch>`, strip the leading `origin/` prefix and verify the ref exists; otherwise check `main`, then `master`:
+       If that outputs `origin/<branch>`, verify and use `refs/remotes/origin/<branch>` (do not assume a local `<branch>` exists):
        ```bash
-       git rev-parse --verify --quiet "<base>"
+       git rev-parse --verify --quiet "refs/remotes/origin/<branch>"
        ```
-     - If no base ref resolves or HEAD is detached without an explicit base, mark **Branch diff** as **Not verified (<reason>)** and still inspect the working tree.
+       If `origin/HEAD` does not resolve (or that remote-tracking ref does not exist), check local `main`, then `master`:
+       ```bash
+       git rev-parse --verify --quiet main
+       git rev-parse --verify --quiet master
+       ```
+     - If no base ref resolves, mark **Branch diff** as **Not verified (<reason>)** and still inspect the working tree. Detached `HEAD` is valid for `git diff "<base>...HEAD"` whenever `<base>` resolves.
 
    - Collect working tree changes (unstaged, staged, and untracked):
      ```bash

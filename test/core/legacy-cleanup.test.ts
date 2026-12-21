@@ -27,7 +27,7 @@ import {
 import { OPENSPEC_MARKERS } from '../../src/core/config.js';
 import { CommandAdapterRegistry } from '../../src/core/command-generation/registry.js';
 import { resolveCommandSurfaceCapability } from '../../src/core/command-surface.js';
-import { ALL_WORKFLOWS } from '../../src/core/profiles.js';
+import { COMMAND_IDS } from '../../src/core/shared/tool-detection.js';
 import { releasedCodexPrompt } from '../helpers/released-codex-prompt.js';
 
 describe('legacy-cleanup', () => {
@@ -432,7 +432,7 @@ ${OPENSPEC_MARKERS.end}`);
       expect(withoutAdapter).toEqual(['codex']);
 
       const currentFiles = CommandAdapterRegistry.getAll().flatMap((adapter) =>
-        ALL_WORKFLOWS.map((workflowId) => adapter.getFilePath(workflowId))
+        COMMAND_IDS.map((workflowId) => adapter.getFilePath(workflowId))
       );
       expect(currentFiles.every((filePath) => !path.isAbsolute(filePath))).toBe(true);
 
@@ -1361,7 +1361,7 @@ ${OPENSPEC_MARKERS.end}`);
       expect(LEGACY_SLASH_COMMAND_PATHS['kilocode']).toEqual({
         type: 'files',
         pattern: [
-          ...ALL_WORKFLOWS.map(workflow => `.kilocode/workflows/opsx-${workflow}.md`),
+          ...COMMAND_IDS.map(workflow => `.kilocode/workflows/opsx-${workflow}.md`),
           '.kilocode/workflows/openspec-proposal.md',
           '.kilocode/workflows/openspec-apply.md',
           '.kilocode/workflows/openspec-archive.md',
