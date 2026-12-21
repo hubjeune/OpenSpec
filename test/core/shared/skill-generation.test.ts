@@ -30,6 +30,7 @@ describe('skill-generation', () => {
       expect(dirNames).toContain('openspec-archive-change');
       expect(dirNames).toContain('openspec-bulk-archive-change');
       expect(dirNames).toContain('openspec-verify-change');
+      expect(dirNames).toContain('openspec-verify-scope');
       expect(dirNames).toContain('openspec-onboard');
       expect(dirNames).toContain('openspec-propose');
     });

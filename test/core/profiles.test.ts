@@ -24,7 +24,7 @@ describe('profiles', () => {
     it('should contain expected workflow IDs', () => {
       const expected = [
         'propose', 'explore', 'new', 'continue', 'apply', 'update',
-        'ff', 'sync', 'archive', 'bulk-archive', 'verify', 'onboard',
+        'ff', 'sync', 'archive', 'bulk-archive', 'verify', 'verify-scope', 'onboard',
       ];
       expect([...ALL_WORKFLOWS]).toEqual(expected);
     });

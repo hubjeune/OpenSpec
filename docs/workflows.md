@@ -144,7 +144,7 @@ Explore never writes code, and writes nothing else unless you ask, or say yes wh
 
 ### Expanded/Full Workflow (custom selection)
 
-If you want explicit scaffold-and-build commands (`/opsx:new`, `/opsx:continue`, `/opsx:ff`, `/opsx:verify`, `/opsx:bulk-archive`, `/opsx:onboard`), enable them with:
+If you want explicit scaffold-and-build commands (`/opsx:new`, `/opsx:continue`, `/opsx:ff`, `/opsx:verify`, `/opsx:bulk-archive`, `/opsx:onboard`) or the skill-only scope check (`openspec-verify-scope`), enable them with:
 
 ```bash
 openspec config profile

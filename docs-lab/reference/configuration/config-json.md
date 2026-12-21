@@ -29,7 +29,7 @@ Retired in OpenSpec 2.0, which installs skills only. The value is still accepted
 
 ### workflows
 
-The workflows a `custom` profile installs; ignored when the profile is `core`. Valid ids: `propose`, `explore`, `new`, `continue`, `apply`, `update`, `ff`, `sync`, `archive`, `bulk-archive`, `verify`, `onboard`.
+The workflows a `custom` profile installs; ignored when the profile is `core`. Valid ids: `propose`, `explore`, `new`, `continue`, `apply`, `update`, `ff`, `sync`, `archive`, `bulk-archive`, `verify`, `verify-scope`, `onboard`.
 
 ### featureFlags
 

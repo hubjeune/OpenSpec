@@ -576,7 +576,7 @@ function scanInstalledWorkflowArtifacts(
       ? (LEGACY_TOOL_ROOTS[tool.value] ?? []).map((legacy) => legacy.root)
       : [];
 
-    for (const workflowId of ALL_WORKFLOWS) {
+    for (const workflowId of COMMAND_IDS) {
       const commandPath = adapter.getFilePath(workflowId);
       const candidates = [commandPath];
       if (tool.skillsDir) {
