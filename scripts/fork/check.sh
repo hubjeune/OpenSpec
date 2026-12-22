@@ -6,7 +6,7 @@ repo=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 case "$asset1:$asset2" in /*:/*) ;; *) echo 'Asset paths must be absolute.' >&2; exit 1 ;; esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/openspec-fork-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/one" "$work/two" "$work/wrong" "$work/mock" "$work/home with spaces"
+mkdir -p "$work/one" "$work/two" "$work/wrong" "$work/mock" "$work/upstream" "$work/home with spaces"
 dir1=$(dirname "$asset1") dir2=$(dirname "$asset2")
 for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
   [ -f "$dir1/openspec-$target" ] && [ -f "$dir2/openspec-$target" ] || { echo "Missing staged asset: $target" >&2; exit 1; }
@@ -41,10 +41,12 @@ if [ "$head" = 0 ]; then cp "$FORK_TEST_ASSET" "$output"; fi
 printf 200
 TRANSPORT
 chmod 755 "$work/mock/curl"
+printf '#!/bin/sh\nprintf "upstream openspec fixture\\n"\n' > "$work/upstream/openspec"
+chmod 755 "$work/upstream/openspec"
 export HOME="$work/home with spaces" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_STATE_HOME="$work/state" OPENSPEC_TELEMETRY=0
 export USERPROFILE="$HOME" CODEX_HOME="$HOME/.codex" GIT_CONFIG_GLOBAL="$work/gitconfig"
 unset OPENSPEC_NO_UPDATE_CHECK NODE_ENV
-export PATH="$work/mock:$PATH"
+export PATH="$work/mock:$work/upstream:$PATH"
 [ "$("$asset1" --version)" = "$version1" ] && [ "$("$asset2" --version)" = "$version2" ] || { echo 'Asset versions do not match.' >&2; exit 1; }
 export FORK_TEST_ASSET="$asset1"
 installer1="$work/one/install-$version1.sh" installer2="$work/two/install-$version2.sh"
@@ -55,10 +57,19 @@ printf 'existing launcher\n' > "$launcher"
 if sh "$installer1" > "$work/log" 2>&1; then echo 'Unowned launcher was replaced.' >&2; exit 1; fi
 [ "$(cat "$launcher")" = 'existing launcher' ] || exit 1
 rm "$launcher"
-bare_before=$(command -v openspec || :)
-bare_digest=
-if [ -n "$bare_before" ] && [ -f "$bare_before" ]; then bare_digest=$(cksum "$bare_before"); fi
+bare_before=$(command -v openspec)
+[ "$bare_before" = "$work/upstream/openspec" ] && [ "$(openspec --version)" = 'upstream openspec fixture' ] || exit 1
+bare_digest=$(cksum "$bare_before")
+mkdir -p "$work/unwritable/.local/bin"
+chmod 555 "$work/unwritable/.local/bin"
+if HOME="$work/unwritable" sh "$installer1" > "$work/log" 2>&1; then echo 'Unwritable destination was accepted.' >&2; exit 1; fi
+grep -q 'Unwritable destination' "$work/log"
+[ ! -e "$work/unwritable/.local/lib/openspec-fork" ] || exit 1
+chmod 755 "$work/unwritable/.local/bin"
+if HOME="$work/failed-install" FORK_TEST_MISSING=1 sh "$installer1" > "$work/log" 2>&1; then echo 'Missing release was accepted.' >&2; exit 1; fi
+[ ! -e "$work/failed-install/.local/lib/openspec-fork" ] || exit 1
 sh "$installer1" > "$work/log" 2>&1
+grep -Fq "Existing openspec resolves to $bare_before (unchanged)." "$work/log"
 grep -q 'add .* to PATH manually' "$work/log"
 [ "$("$launcher" --version)" = "$version1" ] || exit 1
 "$launcher" config profile core > "$work/log" 2>&1
@@ -85,8 +96,14 @@ node -e 'const fs=require("fs"); const p=JSON.parse(fs.readFileSync(process.argv
 (cd "$work/global-project" && "$launcher" update > "$work/log" 2>&1)
 [ "$(cat "$HOME/.agents/skills/openspec-propose/SKILL.md")" = 'upstream global skill sentinel' ] || exit 1
 [ "$("$launcher" with sh -c 'openspec --version')" = "$version1" ] || exit 1
-[ "$(command -v openspec || :)" = "$bare_before" ] || exit 1
-if [ -n "$bare_digest" ]; then [ "$(cksum "$bare_before")" = "$bare_digest" ] || exit 1; fi
+[ "$(command -v openspec)" = "$bare_before" ] && [ "$(openspec --version)" = 'upstream openspec fixture' ] || exit 1
+[ "$(cksum "$bare_before")" = "$bare_digest" ] || exit 1
+runtime="$HOME/.local/lib/openspec-fork"
+printf '\n# Previous release launcher\n' >> "$runtime/launcher"
+if command -v sha256sum >/dev/null 2>&1; then sha256sum "$runtime/launcher" | awk '{print $1}' >> "$runtime/launcher.sha256"; else shasum -a 256 "$runtime/launcher" | awk '{print $1}' >> "$runtime/launcher.sha256"; fi
+sh "$installer1" > "$work/log" 2>&1
+if grep -q 'Previous release launcher' "$runtime/launcher"; then echo 'Launcher was not updated.' >&2; exit 1; fi
+[ "$(env -u PATH "$launcher" with /bin/sh -c 'command -v openspec')" = "$runtime/private/openspec" ] || exit 1
 printf '#!/bin/sh\nexit 1\n' > "$work/mock/openspec-fork"; chmod 755 "$work/mock/openspec-fork"
 export FORK_TEST_REDIRECT=1
 sh "$installer1" > "$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
@@ -115,7 +132,6 @@ unset FORK_TEST_BAD_REDIRECT
 export FORK_TEST_MISSING=1
 if sh "$installer2" > "$work/log" 2>&1; then echo 'Missing asset was accepted.' >&2; exit 1; fi
 [ "$("$launcher" --version)" = "$version1" ] || exit 1
-runtime="$HOME/.local/lib/openspec-fork"
 printf 'unowned\n' > "$runtime/unowned"
 if sh "$installer1" uninstall > "$work/log" 2>&1; then echo 'Unowned runtime contents were accepted.' >&2; exit 1; fi
 [ "$(cat "$runtime/unowned")" = unowned ] && [ "$("$launcher" --version)" = "$version1" ] || exit 1
@@ -125,6 +141,12 @@ printf 'replacement\n' > "$launcher"
 if sh "$installer1" uninstall > "$work/log" 2>&1; then echo 'Replaced launcher was accepted.' >&2; exit 1; fi
 [ "$(cat "$launcher")" = replacement ] || exit 1
 rm "$launcher"; ln -s "$runtime/launcher" "$launcher"
+cp -p "$runtime/launcher" "$work/launcher-backup"
+printf '\n# Unrecorded change\n' >> "$runtime/launcher"
+if sh "$installer1" uninstall > "$work/log" 2>&1; then echo 'Modified runtime launcher was accepted.' >&2; exit 1; fi
+cp -p "$work/launcher-backup" "$runtime/launcher"
+printf '\n# Later release launcher\n' >> "$runtime/launcher"
+if command -v sha256sum >/dev/null 2>&1; then sha256sum "$runtime/launcher" | awk '{print $1}' >> "$runtime/launcher.sha256"; else shasum -a 256 "$runtime/launcher" | awk '{print $1}' >> "$runtime/launcher.sha256"; fi
 sh "$installer1" uninstall > "$work/log" 2>&1
 sh "$installer1" uninstall > "$work/log" 2>&1
 [ ! -e "$launcher" ] && [ ! -L "$launcher" ] || exit 1

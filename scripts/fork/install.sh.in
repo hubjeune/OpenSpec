@@ -47,31 +47,6 @@ read_state() {
   fi
 }
 
-if [ "$operation" = uninstall ] && [ ! -e "$root" ] && [ ! -L "$root" ]; then
-  [ ! -e "$launcher" ] && [ ! -L "$launcher" ] || fail "Unowned launcher: $launcher"
-  echo 'OpenSpec fork is already uninstalled. Config, projects and generated skills remain.'
-  exit 0
-fi
-if [ -e "$root" ] || [ -L "$root" ]; then
-  check_root
-else
-  [ "$operation" = install ] || fail 'OpenSpec fork is not installed.'
-  [ ! -e "$launcher" ] && [ ! -L "$launcher" ] || fail "Unowned launcher: $launcher"
-  [ ! -L "$HOME/.local" ] && [ ! -L "$HOME/.local/lib" ] && [ ! -L "$bin" ] || fail 'A user-local destination is a symbolic link.'
-  mkdir -p "$HOME/.local/lib" "$bin" || fail 'Cannot create user-local directories.'
-  mkdir "$root" || fail 'Cannot create runtime directory.'
-  printf '%s\n' 'openspec-fork-installer-v1' > "$root/owner"
-fi
-mkdir "$root/lock" 2>/dev/null || fail 'Another installer is running or a stale lock needs inspection.'
-cleanup() {
-  rm -f "$root/lock/headers" "$root/lock/download" "$root/lock/launcher" "$root/lock/state" "$root/lock/stage/openspec" "$root/lock/stage/sha256"
-  rmdir "$root/lock/stage" 2>/dev/null || :
-  rmdir "$root/lock" 2>/dev/null || :
-}
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
-if [ -e "$launcher" ] || [ -L "$launcher" ]; then owned_launcher || fail "Unowned launcher: $launcher"; fi
-
 if [ "$operation" = install ]; then
   case "$(uname -s)" in Darwin) os=darwin ;; Linux) os=linux ;; *) fail 'Unsupported operating system.' ;; esac
   case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; x86_64|amd64) arch=x64 ;; *) fail 'Unsupported architecture.' ;; esac
@@ -84,6 +59,52 @@ if [ "$operation" = install ]; then
     linux-x64) pin='@SHA_LINUX_X64@' ;;
   esac
   command -v curl >/dev/null 2>&1 || fail 'curl is required.'
+  command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || fail 'sha256sum or shasum is required.'
+  for destination in "$bin" "$root"; do
+    while [ ! -e "$destination" ] && [ ! -L "$destination" ]; do destination=$(dirname "$destination"); done
+    [ -d "$destination" ] && [ ! -L "$destination" ] && [ -w "$destination" ] || fail "Unwritable destination: $destination"
+  done
+fi
+
+if [ "$operation" = uninstall ] && [ ! -e "$root" ] && [ ! -L "$root" ]; then
+  [ ! -e "$launcher" ] && [ ! -L "$launcher" ] || fail "Unowned launcher: $launcher"
+  echo 'OpenSpec fork is already uninstalled. Config, projects and generated skills remain.'
+  exit 0
+fi
+new_root=0
+if [ -e "$root" ] || [ -L "$root" ]; then
+  check_root
+else
+  [ "$operation" = install ] || fail 'OpenSpec fork is not installed.'
+  [ ! -e "$launcher" ] && [ ! -L "$launcher" ] || fail "Unowned launcher: $launcher"
+  [ ! -L "$HOME/.local" ] && [ ! -L "$HOME/.local/lib" ] && [ ! -L "$bin" ] || fail 'A user-local destination is a symbolic link.'
+  mkdir -p "$HOME/.local/lib" "$bin" || fail 'Cannot create user-local directories.'
+  mkdir "$root" || fail 'Cannot create runtime directory.'
+  printf '%s\n' 'openspec-fork-installer-v1' > "$root/owner" || { rmdir "$root" 2>/dev/null || :; fail 'Cannot record runtime ownership.'; }
+  new_root=1
+fi
+if ! mkdir "$root/lock" 2>/dev/null; then
+  if [ "$new_root" = 1 ]; then rm -f "$root/owner"; rmdir "$root" 2>/dev/null || :; fi
+  fail 'Another installer is running or a stale lock needs inspection.'
+fi
+completed=0
+cleanup() {
+  rm -f "$root/lock/headers" "$root/lock/download" "$root/lock/launcher" "$root/lock/launcher.sha256" "$root/lock/state" "$root/lock/stage/openspec" "$root/lock/stage/sha256"
+  rmdir "$root/lock/stage" 2>/dev/null || :
+  rmdir "$root/lock" 2>/dev/null || :
+  if [ "$new_root" = 1 ] && [ "$completed" = 0 ]; then
+    if owned_launcher; then rm -f "$launcher"; fi
+    rm -f "$root/state" "$root/launcher" "$root/launcher.sha256" "$root/private/openspec" "$root/versions/$version/openspec" "$root/versions/$version/sha256"
+    rmdir "$root/versions/$version" "$root/versions" "$root/private" 2>/dev/null || :
+    rm -f "$root/owner"
+    rmdir "$root" 2>/dev/null || :
+  fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+if [ -e "$launcher" ] || [ -L "$launcher" ]; then owned_launcher || fail "Unowned launcher: $launcher"; fi
+
+if [ "$operation" = install ]; then
   [ ! -L "$root/versions" ] && [ ! -L "$root/private" ] && [ ! -L "$bin" ] || fail 'Replaced runtime directory.'
   mkdir -p "$root/versions" "$root/private" "$bin"
   tmp=$root/lock
@@ -129,7 +150,7 @@ root=$HOME/.local/lib/openspec-fork
 if [ "${1:-}" = with ]; then
   shift
   [ "$#" -gt 0 ] || { echo 'Usage: openspec-fork with <command> [arguments...]' >&2; exit 1; }
-  PATH="$root/private:$PATH"; export PATH
+  PATH="$root/private${PATH:+:$PATH}"; export PATH
   exec "$@"
 fi
 IFS=' ' read -r current previous extra < "$root/state"
@@ -138,8 +159,17 @@ exec "$root/versions/$current/openspec" "$@"
 LAUNCHER
   chmod 755 "$tmp/launcher"
   if [ -e "$root/launcher" ] || [ -L "$root/launcher" ]; then
-    [ -f "$root/launcher" ] && [ ! -L "$root/launcher" ] && cmp -s "$tmp/launcher" "$root/launcher" || fail 'Runtime launcher has been replaced.'
-  else mv "$tmp/launcher" "$root/launcher"; fi
+    [ -f "$root/launcher" ] && [ ! -L "$root/launcher" ] && [ -f "$root/launcher.sha256" ] && [ ! -L "$root/launcher.sha256" ] &&
+      grep -Fxq "$(hash_file "$root/launcher")" "$root/launcher.sha256" || fail 'Runtime launcher has been replaced.'
+    hash_file "$root/launcher" > "$tmp/launcher.sha256"
+  else
+    [ ! -e "$root/launcher.sha256" ] && [ ! -L "$root/launcher.sha256" ] || fail 'Runtime launcher digest has been replaced.'
+    : > "$tmp/launcher.sha256"
+  fi
+  # The old and new hashes both remain valid if replacement is interrupted.
+  hash_file "$tmp/launcher" >> "$tmp/launcher.sha256"
+  mv -f "$tmp/launcher.sha256" "$root/launcher.sha256"
+  mv -f "$tmp/launcher" "$root/launcher"
   if [ -e "$root/private/openspec" ] || [ -L "$root/private/openspec" ]; then
     [ -L "$root/private/openspec" ] && [ "$(readlink "$root/private/openspec")" = '../launcher' ] || fail 'Private launcher has been replaced.'
   else ln -s ../launcher "$root/private/openspec"; fi
@@ -151,6 +181,7 @@ LAUNCHER
   resolved=$(command -v openspec-fork || :)
   [ -z "$resolved" ] || [ "$resolved" = "$launcher" ] || printf 'Warning: %s shadows %s on PATH.\n' "$resolved" "$launcher"
   case ":${PATH:-}:" in *":$bin:"*) ;; *) printf 'Run %s or add %s to PATH manually.\n' "$launcher" "$bin" ;; esac
+  completed=1
   printf 'Installed OpenSpec fork %s.\n' "$version"
 elif [ "$operation" = rollback ]; then
   read_state
@@ -163,28 +194,17 @@ else
   [ ! -L "$root/versions" ] && [ ! -L "$root/private" ] || fail 'Replaced runtime directory.'
   if [ -e "$root/launcher" ] || [ -L "$root/launcher" ]; then
     [ -f "$root/launcher" ] && [ ! -L "$root/launcher" ] || fail 'Replaced runtime launcher.'
-    cat > "$root/lock/launcher" <<'LAUNCHER'
-#!/bin/sh
-set -eu
-root=$HOME/.local/lib/openspec-fork
-if [ "${1:-}" = with ]; then
-  shift
-  [ "$#" -gt 0 ] || { echo 'Usage: openspec-fork with <command> [arguments...]' >&2; exit 1; }
-  PATH="$root/private:$PATH"; export PATH
-  exec "$@"
-fi
-IFS=' ' read -r current previous extra < "$root/state"
-case "$current" in ''|*[!0-9A-Za-z.-]*|.*|*..*) echo 'Invalid installation state.' >&2; exit 1 ;; esac
-exec "$root/versions/$current/openspec" "$@"
-LAUNCHER
-    cmp -s "$root/lock/launcher" "$root/launcher" || fail 'Runtime launcher has been modified.'
+    [ -f "$root/launcher.sha256" ] && [ ! -L "$root/launcher.sha256" ] &&
+      grep -Fxq "$(hash_file "$root/launcher")" "$root/launcher.sha256" || fail 'Runtime launcher has been modified.'
+  else
+    [ ! -e "$root/launcher.sha256" ] && [ ! -L "$root/launcher.sha256" ] || fail 'Runtime launcher digest has been replaced.'
   fi
   if [ -e "$root/private/openspec" ] || [ -L "$root/private/openspec" ]; then
     [ -L "$root/private/openspec" ] && [ "$(readlink "$root/private/openspec")" = '../launcher' ] || fail 'Private launcher has been replaced.'
   fi
   for item in "$root"/* "$root"/.[!.]* "$root"/..?*; do
     [ -e "$item" ] || [ -L "$item" ] || continue
-    case "${item##*/}" in owner|lock|versions|private|launcher|state) ;; *) fail 'Unowned runtime contents.' ;; esac
+    case "${item##*/}" in owner|lock|versions|private|launcher|launcher.sha256|state) ;; *) fail 'Unowned runtime contents.' ;; esac
   done
   for item in "$root/private"/* "$root/private"/.[!.]* "$root/private"/..?*; do
     [ -e "$item" ] || [ -L "$item" ] || continue
@@ -202,7 +222,7 @@ LAUNCHER
     done
   done
   if [ -L "$launcher" ]; then rm "$launcher"; fi
-  rm -f "$root/state" "$root/private/openspec" "$root/launcher"
+  rm -f "$root/state" "$root/private/openspec" "$root/launcher" "$root/launcher.sha256"
   for dir in "$root"/versions/*; do
     [ -d "$dir" ] || continue
     rm "$dir/openspec" "$dir/sha256"; rmdir "$dir"
