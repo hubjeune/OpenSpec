@@ -98,6 +98,9 @@ node -e 'const fs=require("fs"); const p=JSON.parse(fs.readFileSync(process.argv
 [ "$("$launcher" with sh -c 'openspec --version')" = "$version1" ] || exit 1
 [ "$(command -v openspec)" = "$bare_before" ] && [ "$(openspec --version)" = 'upstream openspec fixture' ] || exit 1
 [ "$(cksum "$bare_before")" = "$bare_digest" ] || exit 1
+if [ "$(uname -s)" = Linux ]; then
+  python3 "$repo/scripts/fork/check-project.py" "$launcher" "$work/project-journey" "$version1"
+fi
 runtime="$HOME/.local/lib/openspec-fork"
 printf '\n# Previous release launcher\n' >> "$runtime/launcher"
 if command -v sha256sum >/dev/null 2>&1; then sha256sum "$runtime/launcher" | awk '{print $1}' >> "$runtime/launcher.sha256"; else shasum -a 256 "$runtime/launcher" | awk '{print $1}' >> "$runtime/launcher.sha256"; fi
