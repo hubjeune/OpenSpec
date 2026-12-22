@@ -117,6 +117,8 @@ Solo, OpenSpec keeps you and your AI honest on a single repo. On a team, the har
 
 ## Quick Start
 
+> **Fork builds:** The commands below install upstream OpenSpec, not this fork. See the [fork installer and project setup guide](scripts/fork/README.md) for the separate release process and `openspec-fork` launcher.
+
 Install OpenSpec. On macOS or Linux, in your terminal:
 
 ```bash
