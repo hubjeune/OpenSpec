@@ -1,0 +1,216 @@
+#!/bin/sh
+set -eu
+
+version='@FORK_VERSION@'
+fail() { printf 'openspec-fork: %s\n' "$*" >&2; exit 1; }
+case "$version" in ''|*[!0-9A-Za-z.-]*|.*|*..*) fail 'Installer release pins are missing or invalid.' ;; esac
+[ "$(id -u)" != 0 ] || fail 'Do not run this installer as root.'
+[ -n "${HOME:-}" ] || fail 'HOME must be set.'
+case "$HOME" in /*) ;; *) fail 'HOME must be an absolute path.' ;; esac
+root=$HOME/.local/lib/openspec-fork
+bin=$HOME/.local/bin
+launcher=$bin/openspec-fork
+operation=${1:-install}
+[ "$#" -le 1 ] || fail 'Usage: sh installer.sh [install|rollback|uninstall]'
+case "$operation" in install|rollback|uninstall) ;; *) fail 'Usage: sh installer.sh [install|rollback|uninstall]' ;; esac
+
+hash_file() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
+  else fail 'sha256sum or shasum is required.'; fi
+}
+
+owned_launcher() {
+  [ -L "$launcher" ] && [ "$(readlink "$launcher")" = "$root/launcher" ]
+}
+check_root() {
+  [ ! -L "$HOME/.local" ] && [ ! -L "$HOME/.local/lib" ] && [ ! -L "$bin" ] && [ ! -L "$root/versions" ] && [ ! -L "$root/private" ] || fail 'A user-local destination is a symbolic link.'
+  [ -d "$root" ] && [ ! -L "$root" ] && [ -f "$root/owner" ] && [ ! -L "$root/owner" ] &&
+    [ "$(cat "$root/owner")" = 'openspec-fork-installer-v1' ] || fail "Unowned runtime: $root"
+}
+check_version() {
+  target_version=$1
+  case "$target_version" in ''|*[!0-9A-Za-z.-]*|.*|*..*) fail 'Invalid installed version.' ;; esac
+  [ -d "$root/versions/$target_version" ] && [ ! -L "$root/versions/$target_version" ] || fail 'Replaced version directory.'
+  [ -f "$root/versions/$target_version/openspec" ] && [ ! -L "$root/versions/$target_version/openspec" ] && [ -f "$root/versions/$target_version/sha256" ] && [ ! -L "$root/versions/$target_version/sha256" ] || fail 'Replaced binary or digest.'
+  expected=$(cat "$root/versions/$target_version/sha256")
+  [ "$(hash_file "$root/versions/$target_version/openspec")" = "$expected" ] || fail 'Modified installed binary.'
+}
+read_state() {
+  current= previous=
+  if [ -e "$root/state" ] || [ -L "$root/state" ]; then
+    [ -f "$root/state" ] && [ ! -L "$root/state" ] || fail 'Replaced installation state.'
+    IFS=' ' read -r current previous extra < "$root/state" || fail 'Invalid installation state.'
+    [ -z "${extra:-}" ] || fail 'Invalid installation state.'
+    check_version "$current"
+    [ -z "$previous" ] || check_version "$previous"
+  fi
+}
+
+if [ "$operation" = uninstall ] && [ ! -e "$root" ] && [ ! -L "$root" ]; then
+  [ ! -e "$launcher" ] && [ ! -L "$launcher" ] || fail "Unowned launcher: $launcher"
+  echo 'OpenSpec fork is already uninstalled. Config, projects and generated skills remain.'
+  exit 0
+fi
+if [ -e "$root" ] || [ -L "$root" ]; then
+  check_root
+else
+  [ "$operation" = install ] || fail 'OpenSpec fork is not installed.'
+  [ ! -e "$launcher" ] && [ ! -L "$launcher" ] || fail "Unowned launcher: $launcher"
+  [ ! -L "$HOME/.local" ] && [ ! -L "$HOME/.local/lib" ] && [ ! -L "$bin" ] || fail 'A user-local destination is a symbolic link.'
+  mkdir -p "$HOME/.local/lib" "$bin" || fail 'Cannot create user-local directories.'
+  mkdir "$root" || fail 'Cannot create runtime directory.'
+  printf '%s\n' 'openspec-fork-installer-v1' > "$root/owner"
+fi
+mkdir "$root/lock" 2>/dev/null || fail 'Another installer is running or a stale lock needs inspection.'
+cleanup() {
+  rm -f "$root/lock/headers" "$root/lock/download" "$root/lock/launcher" "$root/lock/state" "$root/lock/stage/openspec" "$root/lock/stage/sha256"
+  rmdir "$root/lock/stage" 2>/dev/null || :
+  rmdir "$root/lock" 2>/dev/null || :
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+if [ -e "$launcher" ] || [ -L "$launcher" ]; then owned_launcher || fail "Unowned launcher: $launcher"; fi
+
+if [ "$operation" = install ]; then
+  case "$(uname -s)" in Darwin) os=darwin ;; Linux) os=linux ;; *) fail 'Unsupported operating system.' ;; esac
+  case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; x86_64|amd64) arch=x64 ;; *) fail 'Unsupported architecture.' ;; esac
+  if [ "$os" = darwin ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then arch=arm64; fi
+  if [ "$os" = linux ]; then getconf GNU_LIBC_VERSION >/dev/null 2>&1 || fail 'Only glibc Linux is supported.'; fi
+  case "$os-$arch" in
+    darwin-arm64) pin='@SHA_DARWIN_ARM64@' ;;
+    darwin-x64) pin='@SHA_DARWIN_X64@' ;;
+    linux-arm64) pin='@SHA_LINUX_ARM64@' ;;
+    linux-x64) pin='@SHA_LINUX_X64@' ;;
+  esac
+  command -v curl >/dev/null 2>&1 || fail 'curl is required.'
+  [ ! -L "$root/versions" ] && [ ! -L "$root/private" ] && [ ! -L "$bin" ] || fail 'Replaced runtime directory.'
+  mkdir -p "$root/versions" "$root/private" "$bin"
+  tmp=$root/lock
+  fetch_asset() {
+    url=$1; method=$2; redirects=0
+    while :; do
+      if [ "$method" = head ]; then
+        code=$(curl -q --proto '=https' -sS -I -D "$tmp/headers" -o /dev/null -w '%{http_code}' "$url") || fail 'Release check failed.'
+      else
+        code=$(curl -q --proto '=https' -sS -D "$tmp/headers" -o "$tmp/download" -w '%{http_code}' "$url") || fail 'Download failed.'
+      fi
+      case "$code" in
+        200) return ;;
+        301|302|303|307|308)
+          redirects=$((redirects + 1)); [ "$redirects" -le 4 ] || fail 'Too many redirects.'
+          url=$(awk 'tolower($0) ~ /^location:/ {sub(/^[^:]*:[ \t]*/, ""); sub(/\r$/, ""); print; exit}' "$tmp/headers")
+          case "$url" in https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*) ;; *) fail 'Untrusted asset redirect.' ;; esac ;;
+        *) fail "Asset request failed (HTTP $code)." ;;
+      esac
+    done
+  }
+  base="https://github.com/hubjeune/OpenSpec/releases/download/v$version"
+  for platform in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+    fetch_asset "$base/openspec-$platform" head
+  done
+  fetch_asset "$base/openspec-$os-$arch" get
+  [ "$(hash_file "$tmp/download")" = "$pin" ] || fail 'Asset digest mismatch.'
+  chmod 755 "$tmp/download"
+  installed=$("$tmp/download" --version) || fail 'The verified binary did not run.'
+  [ "$installed" = "$version" ] || fail 'The verified binary reported the wrong version.'
+  read_state
+  if [ -e "$root/versions/$version" ] || [ -L "$root/versions/$version" ]; then
+    check_version "$version"
+    [ "$expected" = "$pin" ] || fail 'Version directory does not match the pinned asset.'
+  else
+    mkdir "$tmp/stage"; mv "$tmp/download" "$tmp/stage/openspec"; printf '%s\n' "$pin" > "$tmp/stage/sha256"
+    mv "$tmp/stage" "$root/versions/$version"
+  fi
+  cat > "$tmp/launcher" <<'LAUNCHER'
+#!/bin/sh
+set -eu
+root=$HOME/.local/lib/openspec-fork
+if [ "${1:-}" = with ]; then
+  shift
+  [ "$#" -gt 0 ] || { echo 'Usage: openspec-fork with <command> [arguments...]' >&2; exit 1; }
+  PATH="$root/private:$PATH"; export PATH
+  exec "$@"
+fi
+IFS=' ' read -r current previous extra < "$root/state"
+case "$current" in ''|*[!0-9A-Za-z.-]*|.*|*..*) echo 'Invalid installation state.' >&2; exit 1 ;; esac
+exec "$root/versions/$current/openspec" "$@"
+LAUNCHER
+  chmod 755 "$tmp/launcher"
+  if [ -e "$root/launcher" ] || [ -L "$root/launcher" ]; then
+    [ -f "$root/launcher" ] && [ ! -L "$root/launcher" ] && cmp -s "$tmp/launcher" "$root/launcher" || fail 'Runtime launcher has been replaced.'
+  else mv "$tmp/launcher" "$root/launcher"; fi
+  if [ -e "$root/private/openspec" ] || [ -L "$root/private/openspec" ]; then
+    [ -L "$root/private/openspec" ] && [ "$(readlink "$root/private/openspec")" = '../launcher' ] || fail 'Private launcher has been replaced.'
+  else ln -s ../launcher "$root/private/openspec"; fi
+  if [ -n "$current" ] && [ "$current" != "$version" ]; then previous=$current; fi
+  printf '%s %s\n' "$version" "$previous" > "$tmp/state"
+  mv -f "$tmp/state" "$root/state"
+  if [ ! -L "$launcher" ]; then ln -s "$root/launcher" "$launcher"; fi
+  bare=$(command -v openspec || :); [ -z "$bare" ] || printf 'Existing openspec resolves to %s (unchanged).\n' "$bare"
+  resolved=$(command -v openspec-fork || :)
+  [ -z "$resolved" ] || [ "$resolved" = "$launcher" ] || printf 'Warning: %s shadows %s on PATH.\n' "$resolved" "$launcher"
+  case ":${PATH:-}:" in *":$bin:"*) ;; *) printf 'Run %s or add %s to PATH manually.\n' "$launcher" "$bin" ;; esac
+  printf 'Installed OpenSpec fork %s.\n' "$version"
+elif [ "$operation" = rollback ]; then
+  read_state
+  [ -n "$current" ] && [ -n "$previous" ] || fail 'No previous version is available.'
+  printf '%s %s\n' "$previous" "$current" > "$root/lock/state"
+  mv -f "$root/lock/state" "$root/state"
+  echo 'Rolled back OpenSpec fork.'
+else
+  read_state
+  [ ! -L "$root/versions" ] && [ ! -L "$root/private" ] || fail 'Replaced runtime directory.'
+  if [ -e "$root/launcher" ] || [ -L "$root/launcher" ]; then
+    [ -f "$root/launcher" ] && [ ! -L "$root/launcher" ] || fail 'Replaced runtime launcher.'
+    cat > "$root/lock/launcher" <<'LAUNCHER'
+#!/bin/sh
+set -eu
+root=$HOME/.local/lib/openspec-fork
+if [ "${1:-}" = with ]; then
+  shift
+  [ "$#" -gt 0 ] || { echo 'Usage: openspec-fork with <command> [arguments...]' >&2; exit 1; }
+  PATH="$root/private:$PATH"; export PATH
+  exec "$@"
+fi
+IFS=' ' read -r current previous extra < "$root/state"
+case "$current" in ''|*[!0-9A-Za-z.-]*|.*|*..*) echo 'Invalid installation state.' >&2; exit 1 ;; esac
+exec "$root/versions/$current/openspec" "$@"
+LAUNCHER
+    cmp -s "$root/lock/launcher" "$root/launcher" || fail 'Runtime launcher has been modified.'
+  fi
+  if [ -e "$root/private/openspec" ] || [ -L "$root/private/openspec" ]; then
+    [ -L "$root/private/openspec" ] && [ "$(readlink "$root/private/openspec")" = '../launcher' ] || fail 'Private launcher has been replaced.'
+  fi
+  for item in "$root"/* "$root"/.[!.]* "$root"/..?*; do
+    [ -e "$item" ] || [ -L "$item" ] || continue
+    case "${item##*/}" in owner|lock|versions|private|launcher|state) ;; *) fail 'Unowned runtime contents.' ;; esac
+  done
+  for item in "$root/private"/* "$root/private"/.[!.]* "$root/private"/..?*; do
+    [ -e "$item" ] || [ -L "$item" ] || continue
+    [ "${item##*/}" = openspec ] || fail 'Unowned private directory contents.'
+  done
+  for dir in "$root"/versions/* "$root"/versions/.[!.]* "$root"/versions/..?*; do
+    [ -e "$dir" ] || [ -L "$dir" ] || continue
+    name=${dir##*/}
+    case "$name" in ''|*[!0-9A-Za-z.-]*|.*|*..*) fail 'Unowned version directory.' ;; esac
+    [ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$dir/openspec" ] && [ ! -L "$dir/openspec" ] && [ -f "$dir/sha256" ] && [ ! -L "$dir/sha256" ] || fail 'Unowned version files.'
+    [ "$(hash_file "$dir/openspec")" = "$(cat "$dir/sha256")" ] || fail 'Modified version binary.'
+    for item in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+      [ -e "$item" ] || [ -L "$item" ] || continue
+      case "${item##*/}" in openspec|sha256) ;; *) fail 'Unowned version contents.' ;; esac
+    done
+  done
+  if [ -L "$launcher" ]; then rm "$launcher"; fi
+  rm -f "$root/state" "$root/private/openspec" "$root/launcher"
+  for dir in "$root"/versions/*; do
+    [ -d "$dir" ] || continue
+    rm "$dir/openspec" "$dir/sha256"; rmdir "$dir"
+  done
+  if [ -d "$root/versions" ]; then rmdir "$root/versions" || fail 'Could not remove versions directory.'; fi
+  if [ -d "$root/private" ]; then rmdir "$root/private" || fail 'Could not remove private directory.'; fi
+  rm "$root/owner"
+  cleanup; trap - EXIT HUP INT TERM
+  rmdir "$root" 2>/dev/null || printf 'Left unowned runtime contents in %s.\n' "$root"
+  echo 'OpenSpec fork is uninstalled. Config, projects and generated skills remain; review project skills separately.'
+fi

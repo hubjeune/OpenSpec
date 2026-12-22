@@ -27,6 +27,15 @@ export const ASSETS = {
 
 const root = path.resolve(import.meta.dir, '../..');
 const args = process.argv.slice(2);
+const forkIndex = args.indexOf('--fork-version');
+let forkVersion;
+if (forkIndex !== -1) {
+  forkVersion = args[forkIndex + 1];
+  if (!forkVersion || !/^\d{1,10}\.\d{1,10}\.\d{1,10}-fork\.\d{1,10}$/.test(forkVersion)) {
+    throw new Error('Expected --fork-version followed by a version like 2.4.2-fork.1');
+  }
+  args.splice(forkIndex, 2);
+}
 const assets = args.includes('--all')
   ? Object.keys(ASSETS)
   : args.length > 0
@@ -45,6 +54,14 @@ for (const asset of assets) {
 const staticRequire = {
   name: 'static-require',
   setup(build) {
+    if (forkVersion) {
+      build.onLoad({ filter: /package\.json$/ }, async (args) => {
+        if (args.path !== path.join(root, 'package.json')) return;
+        const metadata = JSON.parse(await Bun.file(args.path).text());
+        metadata.version = forkVersion;
+        return { contents: JSON.stringify(metadata), loader: 'json' };
+      });
+    }
     build.onLoad({ filter: /[\\/]dist[\\/].*\.js$/ }, async (args) => {
       const contents = (await Bun.file(args.path).text())
         .replace(/const require = createRequire\(import\.meta\.url\);/g, '')
@@ -102,7 +119,10 @@ for (const asset of assets) {
     // Unminified, a crash names the real function and shows readable code
     // (about 1 MB more), so bug reports from binary users are actionable.
     minify: false,
-    define: { OPENSPEC_EMBEDDED_SCHEMAS: JSON.stringify({ hash, files }) },
+    define: {
+      OPENSPEC_EMBEDDED_SCHEMAS: JSON.stringify({ hash, files }),
+      OPENSPEC_FORK_BUILD: JSON.stringify(Boolean(forkVersion)),
+    },
     plugins: [staticRequire],
   });
   if (!result.success) {

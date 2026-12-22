@@ -8,7 +8,7 @@ import chalk from 'chalk';
 import { isCiEnvironment } from '../utils/ci.js';
 import { isTelemetryOptedOutByEnv } from '../telemetry/opt-out.js';
 import { FileSystemUtils } from '../utils/file-system.js';
-import { getGlobalConfig, isGlobalConfigUnreadable } from './global-config.js';
+import { getGlobalConfig, isForkBinary, isGlobalConfigUnreadable } from './global-config.js';
 import { findCopiesOnPath, samePath } from '../utils/executable-path.js';
 
 const require = createRequire(import.meta.url);
@@ -66,9 +66,10 @@ function standaloneUpgradeCommand(): string | null {
  *
  * `requested` is an explicit `openspec version --check`: the user asked for
  * this one request, so neither the telemetry signals nor CI detection apply
- * to it. Only the update-check opt-out and the test guard still stop it.
+ * to it. The fork boundary, update-check opt-out and test guard still stop it.
  */
 function isCheckEnabled(requested: boolean): boolean {
+  if (isForkBinary()) return false;
   if (process.env.OPENSPEC_NO_UPDATE_CHECK !== undefined) return false;
   if (process.env.NODE_ENV === 'test') return false;
   if (requested) return true;

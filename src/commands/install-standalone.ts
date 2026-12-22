@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import chalk from 'chalk';
 import { findCopiesOnPath, samePath } from '../utils/executable-path.js';
+import { isForkBinary } from '../core/global-config.js';
 import {
   getCliInstallInfo,
   getStandaloneBinaryPath,
@@ -127,6 +128,9 @@ function runInstaller(scriptUrl: string, env: NodeJS.ProcessEnv): Promise<number
 }
 
 export async function installStandalone(options: { version?: string } = {}): Promise<void> {
+  if (isForkBinary()) {
+    throw new Error('Use the version-pinned fork installer to install or update OpenSpec fork.');
+  }
   const { version } = options;
   if (version && version !== 'latest' && !RELEASE_VERSION.test(version)) {
     throw new Error(`Not a release version: ${version}. Use one like 1.15.0, or leave it out for the latest.`);

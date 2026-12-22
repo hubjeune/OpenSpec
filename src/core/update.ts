@@ -45,7 +45,7 @@ import {
 import { isInteractive } from '../utils/interactive.js';
 import { findStaleReleasedFiles, pruneEmptyParents } from './released-output-sweep.js';
 import { cleanUpRetiredTools, formatRetiredToolCleanup } from './retired-tools.js';
-import { getGlobalConfig, getGlobalConfigPath, serializeGlobalConfig, type Delivery, type Profile } from './global-config.js';
+import { getGlobalConfig, getGlobalConfigPath, isForkBinary, serializeGlobalConfig, type Delivery, type Profile } from './global-config.js';
 import { getProfileWorkflows, withRouter, SKILL_WORKFLOWS, CORE_WORKFLOWS } from './profiles.js';
 import { formatOptionalWorkflowsNote, getOnboardingCommands } from './onboarding-commands.js';
 import { getAvailableTools } from './available-tools.js';
@@ -221,10 +221,14 @@ export class UpdateCommand {
     const resolvedProjectPath = path.resolve(projectPath);
     const { projectHasOwnSkills, isHomeFolder, readGlobalSkills } = await import('./global-skills.js');
     let globalSkills: Awaited<ReturnType<typeof readGlobalSkills>> = { skills: [], agents: [] };
-    try {
-      globalSkills = await readGlobalSkills();
-    } catch {
-      // No readable global install: update the project as before.
+    const forkScope = isForkBinary() ? (process.env.OPENSPEC_SKILLS_SCOPE?.trim() || getGlobalConfig().skillsScope) : undefined;
+    const useGlobalSkills = !isForkBinary() || forkScope === 'global';
+    if (useGlobalSkills) {
+      try {
+        globalSkills = await readGlobalSkills();
+      } catch {
+        // No readable global install: update the project as before.
+      }
     }
     this.hasGlobalSkills = globalSkills.skills.length > 0;
     if (!this.dryRun) rememberProject(resolvedProjectPath);
@@ -248,8 +252,8 @@ export class UpdateCommand {
       (hasProjectSkills ||
         savedProjectScope ||
         findLegacyToolMigrations(resolvedProjectPath).length > 0);
-    const offersSwitch = hasProjectSkills && !savedProjectScope;
-    const offersSetup = hasProject && !keepsOwnSkills && !this.hasGlobalSkills && process.env.OPENSPEC_SKILLS_SCOPE !== 'project';
+    const offersSwitch = useGlobalSkills && hasProjectSkills && !savedProjectScope;
+    const offersSetup = useGlobalSkills && hasProject && !keepsOwnSkills && !this.hasGlobalSkills && process.env.OPENSPEC_SKILLS_SCOPE !== 'project';
     if (offersSwitch && this.shouldPrompt()) {
       const { select, confirm } = await import('@inquirer/prompts');
       const scope = await select({

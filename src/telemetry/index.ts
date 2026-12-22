@@ -20,7 +20,7 @@
  * versions and broke installs (#1390).
  */
 import { randomUUID } from 'crypto';
-import { getGlobalConfig, isGlobalConfigUnreadable } from '../core/global-config.js';
+import { getGlobalConfig, isForkBinary, isGlobalConfigUnreadable } from '../core/global-config.js';
 import { isCiEnvironment } from '../utils/ci.js';
 import { getTelemetryConfig, updateTelemetryConfig } from './config.js';
 import { isTelemetryOptedOutByEnv } from './opt-out.js';
@@ -65,6 +65,7 @@ async function safeTelemetryFetch(url: string, options: RequestInit): Promise<Re
  * Check if telemetry is enabled.
  *
  * Precedence (first match wins):
+ * 0. Fork standalone binary → disabled
  * 1. OPENSPEC_TELEMETRY set to anything but an on-value (1/true/yes/on) → disabled
  * 2. DO_NOT_TRACK set to anything but an off-value (0/false/no/off) → disabled
  * 3. CI set to a truthy/on value → disabled (same rule as version-check)
@@ -76,6 +77,7 @@ async function safeTelemetryFetch(url: string, options: RequestInit): Promise<Re
  * sync getGlobalConfig() rather than async getTelemetryConfig().
  */
 export function isTelemetryEnabled(): boolean {
+  if (isForkBinary()) return false;
   // Explicit opt-out, and the DO_NOT_TRACK standard. Both are read
   // tolerantly (see opt-out.ts): an opt-out that only worked for one exact
   // spelling would leave users tracked who believe they are not.
