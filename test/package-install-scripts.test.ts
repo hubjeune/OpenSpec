@@ -38,6 +38,14 @@ describe('npm source installation', () => {
 
   const compilerDir = path.dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
 
+  // npm parses `file:` dependency specs as filesystem paths rather than
+  // percent-encoded RFC 8089 URLs; pathToFileURL() turns spaces into literal
+  // "%20" segments that produce a broken symlink under spaced paths.
+  function toNpmFileSpec(targetPath: string): string {
+    const normalized = process.platform === 'win32' ? targetPath.replace(/\\/g, '/') : targetPath;
+    return `file:${normalized}`;
+  }
+
   function run(command: string, args: string[], cwd = sourceDir) {
     return spawn.sync(command, args, { cwd, env, encoding: 'utf-8', timeout: 90_000 });
   }
@@ -67,6 +75,10 @@ describe('npm source installation', () => {
       npm_config_ignore_scripts: 'false',
     }, [pnpm]);
 
+    const spacedCompilerDir = path.join(tempDir, 'deps with spaces', 'typescript');
+    fs.mkdirSync(path.dirname(spacedCompilerDir), { recursive: true });
+    fs.symlinkSync(compilerDir, spacedCompilerDir, 'junction');
+
     const { scripts } = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf-8'));
     // Exercise the real lifecycle hooks and compiler without registry access or
     // copying the full application into every fixture.
@@ -76,7 +88,7 @@ describe('npm source installation', () => {
       type: 'module',
       files: ['dist'],
       scripts: { prepare: scripts.prepare, prepack: scripts.prepack, build: scripts.build },
-      devDependencies: { typescript: pathToFileURL(compilerDir).href },
+      devDependencies: { typescript: toNpmFileSpec(spacedCompilerDir) },
     }));
     fs.copyFileSync(path.join(repoRoot, 'build.js'), path.join(sourceDir, 'build.js'));
     fs.writeFileSync(path.join(sourceDir, 'tsconfig.json'), JSON.stringify({
@@ -136,7 +148,9 @@ describe('npm source installation', () => {
     fs.writeFileSync(path.join(sourceDir, 'src', 'index.ts'), 'const invalid: string = 123;\n');
     const result = run('npm', ['pack', '--json']);
     expect(result.status).not.toBe(0);
-    expect(`${result.stdout}\n${result.stderr}`).toContain('Build failed');
+    const output = `${result.stdout}\n${result.stderr}`;
+    expect(output).toContain('TS2322');
+    expect(output).toContain('Build failed');
     expect(fs.readdirSync(sourceDir).some((name) => name.endsWith('.tgz'))).toBe(false);
   }, 30_000);
 });
