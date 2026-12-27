@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getGlobalDataDir } from '../../dist/core/global-config.js';
+import { getGlobalDataDir, markForkBinary } from '../../dist/core/global-config.js';
 import { setPackageSchemasDir } from '../../dist/core/artifact-graph/resolver.js';
 import { markStandaloneBinary } from '../../dist/core/version-check.js';
 
@@ -69,6 +69,8 @@ function extractSchemas() {
   }
 }
 
+// Set the fork identity before the CLI imports code that reads configuration.
+if (OPENSPEC_FORK_BUILD) markForkBinary();
 markStandaloneBinary(process.execPath);
 
 let schemasDir;
