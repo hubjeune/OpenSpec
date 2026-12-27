@@ -134,7 +134,7 @@ function getSchemaCandidateDir(schemasDir: string, name: string): string | null 
  *
  * Resolution order (when projectRoot is provided):
  * 1. Project-local: <projectRoot>/openspec/schemas/<name>/schema.yaml
- * 2. User override: ${XDG_DATA_HOME}/openspec/schemas/<name>/schema.yaml
+ * 2. User override: ${XDG_DATA_HOME}/openspec/schemas/<name>/schema.yaml (openspec-fork for fork binaries)
  * 3. Package built-in: <package>/schemas/<name>/schema.yaml
  *
  * When projectRoot is not provided, only user override and package built-in are checked
@@ -188,7 +188,7 @@ export function getSchemaDir(
  *
  * Resolution order (when projectRoot is provided):
  * 1. Project-local: <projectRoot>/openspec/schemas/<name>/schema.yaml
- * 2. User override: ${XDG_DATA_HOME}/openspec/schemas/<name>/schema.yaml
+ * 2. User override: ${XDG_DATA_HOME}/openspec/schemas/<name>/schema.yaml (openspec-fork for fork binaries)
  * 3. Package built-in: <package>/schemas/<name>/schema.yaml
  *
  * When projectRoot is not provided, only user override and package built-in are checked

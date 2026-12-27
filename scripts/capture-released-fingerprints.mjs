@@ -20,12 +20,9 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const { fingerprintGeneratedContent, extractOpenSpecBlock } = await import(
   path.join(repoRoot, 'dist/core/shared/generated-fingerprint.js')
 );
+const { ALL_WORKFLOWS } = await import(path.join(repoRoot, 'dist/core/profiles.js'));
 
 const PACKAGE = '@fission-ai/openspec';
-const ALL_WORKFLOWS = [
-  'propose', 'explore', 'new', 'continue', 'apply', 'update',
-  'ff', 'sync', 'archive', 'bulk-archive', 'verify', 'onboard',
-];
 // The workflow sets earlier releases installed by default. A project keeps the
 // set it started with (saved as a custom profile on its first update), and a
 // file's text depends on which workflows are installed beside it, so every

@@ -9,6 +9,7 @@ import {
   GLOBAL_CONFIG_DIR_NAME,
   GLOBAL_CONFIG_FILE_NAME,
   getGlobalConfigDir,
+  globalDirectoryName,
   isConfigRootObject,
   unreadableGlobalConfigMessage,
   type TelemetryConfig,
@@ -36,7 +37,7 @@ function getConfigDir(): string {
 }
 
 function getLegacyConfigPath(): string {
-  return path.join(os.homedir(), '.config', CONFIG_DIR_NAME, CONFIG_FILE_NAME);
+  return path.join(os.homedir(), '.config', globalDirectoryName(), CONFIG_FILE_NAME);
 }
 
 async function readConfigFile(configPath: string): Promise<ConfigReadResult> {
@@ -131,6 +132,7 @@ async function migrateLegacyTelemetryConfig(
 /**
  * Get the path to the global config file.
  * Follows XDG Base Directory Specification and platform conventions.
+ * Fork standalone binaries use openspec-fork in place of openspec.
  *
  * - All platforms: $XDG_CONFIG_HOME/openspec/ if XDG_CONFIG_HOME is set
  * - Unix/macOS fallback: ~/.config/openspec/

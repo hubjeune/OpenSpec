@@ -11,7 +11,7 @@ import { reconcileCommandFiles } from './shared/command-reconcile.js';
 import { classifySkillFile } from './shared/skill-links.js';
 import { reachesWithoutLink } from './legacy-cleanup.js';
 import { pruneEmptyParents } from './released-output-sweep.js';
-import { ALL_WORKFLOWS } from './profiles.js';
+import { COMMAND_IDS } from './shared/tool-detection.js';
 import type { FileView } from './file-view.js';
 
 export { RETIRED_TOOLS, findRetiredTool, formatRetiredToolError, type RetiredTool } from './config.js';
@@ -48,7 +48,7 @@ export async function cleanUpRetiredTools(
     const folder = path.join(projectPath, tool.folder);
     if (!io.view.exists(folder) || !(await reachesWithoutLink(projectPath, tool.folder))) continue;
 
-    const commands = await reconcileCommandFiles(projectPath, tool.id, ALL_WORKFLOWS, {
+    const commands = await reconcileCommandFiles(projectPath, tool.id, COMMAND_IDS, {
       view: io.view,
       remove: io.remove,
     });

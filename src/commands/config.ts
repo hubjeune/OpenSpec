@@ -224,6 +224,10 @@ export const WORKFLOW_PROMPT_META: Record<string, WorkflowPromptMeta> = {
     name: 'Verify change',
     description: 'Run verification checks against a change',
   },
+  'verify-scope': {
+    name: 'Verify scope',
+    description: 'Check git diff changes against a change scope',
+  },
   onboard: {
     name: 'Onboard',
     description: 'Guided onboarding flow for OpenSpec',

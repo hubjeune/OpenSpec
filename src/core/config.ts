@@ -14,6 +14,7 @@ export const OPENSPEC_SKILL_NAMES = [
   'openspec-archive-change',
   'openspec-bulk-archive-change',
   'openspec-verify-change',
+  'openspec-verify-scope',
   'openspec-onboard',
   'openspec-propose',
   'openspec',

@@ -63,7 +63,7 @@ import {
   formatRetiredToolError,
 } from './retired-tools.js';
 import { pruneEmptyParents } from './released-output-sweep.js';
-import { getGlobalConfig, type Delivery, type Profile } from './global-config.js';
+import { getGlobalConfig, isForkBinary, type Delivery, type Profile } from './global-config.js';
 import {
   SKILL_SCOPES,
   describeRemovedSkills,
@@ -398,6 +398,7 @@ export class InitCommand {
     }
     const saved = getGlobalConfig().skillsScope;
     if (saved) return saved;
+    if (isForkBinary()) return 'project';
     if (this.copilotCloudOption || (this.toolsArg?.trim().toLowerCase() !== 'all' &&
       (this.resolveToolsArg() ?? detectedTools.map(tool => tool.value)).some(id => !supportsGlobalSkills(id)))) {
       return 'project';

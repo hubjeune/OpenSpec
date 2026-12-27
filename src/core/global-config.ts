@@ -7,6 +7,20 @@ export const GLOBAL_CONFIG_DIR_NAME = 'openspec';
 export const GLOBAL_CONFIG_FILE_NAME = 'config.json';
 export const GLOBAL_DATA_DIR_NAME = 'openspec';
 
+let forkBinary = false;
+
+export function markForkBinary(): void {
+  forkBinary = true;
+}
+
+export function isForkBinary(): boolean {
+  return forkBinary;
+}
+
+export function globalDirectoryName(): string {
+  return forkBinary ? 'openspec-fork' : GLOBAL_CONFIG_DIR_NAME;
+}
+
 // TypeScript types
 export type Profile = 'core' | 'custom';
 export type Delivery = 'both' | 'skills' | 'commands';
@@ -55,6 +69,7 @@ const DEFAULT_CONFIG: GlobalConfig = {
 
 /**
  * Gets the global configuration directory path following XDG Base Directory Specification.
+ * Fork standalone binaries use openspec-fork in place of openspec.
  *
  * - All platforms: $XDG_CONFIG_HOME/openspec/ if XDG_CONFIG_HOME is set
  * - Unix/macOS fallback: ~/.config/openspec/
@@ -63,8 +78,9 @@ const DEFAULT_CONFIG: GlobalConfig = {
 export function getGlobalConfigDir(): string {
   // XDG_CONFIG_HOME takes precedence on all platforms when explicitly set
   const xdgConfigHome = process.env.XDG_CONFIG_HOME;
+  const directory = globalDirectoryName();
   if (xdgConfigHome) {
-    return path.join(xdgConfigHome, GLOBAL_CONFIG_DIR_NAME);
+    return path.join(xdgConfigHome, directory);
   }
 
   const platform = os.platform();
@@ -73,19 +89,19 @@ export function getGlobalConfigDir(): string {
     // Windows: use %APPDATA%
     const appData = process.env.APPDATA;
     if (appData) {
-      return path.join(appData, GLOBAL_CONFIG_DIR_NAME);
+      return path.join(appData, directory);
     }
     // Fallback for Windows if APPDATA is not set
-    return path.join(os.homedir(), 'AppData', 'Roaming', GLOBAL_CONFIG_DIR_NAME);
+    return path.join(os.homedir(), 'AppData', 'Roaming', directory);
   }
 
   // Unix/macOS fallback: ~/.config
-  return path.join(os.homedir(), '.config', GLOBAL_CONFIG_DIR_NAME);
+  return path.join(os.homedir(), '.config', directory);
 }
 
 /**
  * Gets the global data directory path following XDG Base Directory Specification.
- * Used for user data like schema overrides.
+ * Used for user data like schema overrides. Fork binaries use openspec-fork.
  *
  * - All platforms: $XDG_DATA_HOME/openspec/ if XDG_DATA_HOME is set
  * - Unix/macOS fallback: ~/.local/share/openspec/
@@ -106,11 +122,12 @@ function joinGlobalDataPath(platform: NodeJS.Platform, ...segments: string[]): s
 export function getGlobalDataDir(options: GlobalDataDirOptions = {}): string {
   const env = options.env ?? process.env;
   const platform = options.platform ?? os.platform();
+  const directory = forkBinary ? 'openspec-fork' : GLOBAL_DATA_DIR_NAME;
 
   // XDG_DATA_HOME takes precedence on all platforms when explicitly set
   const xdgDataHome = env.XDG_DATA_HOME;
   if (xdgDataHome) {
-    return joinGlobalDataPath(platform, xdgDataHome, GLOBAL_DATA_DIR_NAME);
+    return joinGlobalDataPath(platform, xdgDataHome, directory);
   }
 
   const homedir = options.homedir ?? os.homedir();
@@ -119,14 +136,14 @@ export function getGlobalDataDir(options: GlobalDataDirOptions = {}): string {
     // Windows: use %LOCALAPPDATA%
     const localAppData = env.LOCALAPPDATA;
     if (localAppData) {
-      return joinGlobalDataPath(platform, localAppData, GLOBAL_DATA_DIR_NAME);
+      return joinGlobalDataPath(platform, localAppData, directory);
     }
     // Fallback for Windows if LOCALAPPDATA is not set
-    return joinGlobalDataPath(platform, homedir, 'AppData', 'Local', GLOBAL_DATA_DIR_NAME);
+    return joinGlobalDataPath(platform, homedir, 'AppData', 'Local', directory);
   }
 
   // Unix/macOS fallback: ~/.local/share
-  return joinGlobalDataPath(platform, homedir, '.local', 'share', GLOBAL_DATA_DIR_NAME);
+  return joinGlobalDataPath(platform, homedir, '.local', 'share', directory);
 }
 
 /**

@@ -28,6 +28,7 @@ export const ALL_WORKFLOWS = [
   'archive',
   'bulk-archive',
   'verify',
+  'verify-scope',
   'onboard',
 ] as const;
 
